@@ -1,0 +1,36 @@
+# Secrets and local settings: never commit these
+.env*
+*.pem
+*.key
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*.certSigningRequest
+GoogleService-Info.plist
+.netrc
+secrets.*
+credentials.json
+*service-account*.json
+id_rsa*
+
+# Build output and local Xcode state
+.build/
+.swiftpm/
+build/
+DerivedData/
+xcuserdata/
+# A shared scheme can hold the app key set as an environment variable
+*.xcodeproj/xcshareddata/xcschemes/
+*.xcuserstate
+*.xcresult
+*.ipa
+*.app
+*.dSYM*
+Package.resolved
+
+# OS, editor, logs
+.DS_Store
+.idea/
+.vscode/
+*.log
