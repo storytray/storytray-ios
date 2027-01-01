@@ -17,7 +17,7 @@ final class VideoTests: XCTestCase {
         var outcome: Outcome?
         let video = VideoPlayback(url: URL(string: server.base + path)!, layer: AVPlayerLayer(), muted: true)
         video.onReady = { _ in outcome = .plays }
-        video.onFail = { outcome = .fails }
+        video.onFail = { _ in outcome = .fails }
         await waitUntil("an answer for \(path)", timeout: 15) { outcome != nil }
         video.stop()
         return outcome

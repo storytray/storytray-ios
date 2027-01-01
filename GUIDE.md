@@ -35,13 +35,13 @@ The service is hosted at `api.storytray.com`. Keys start with `afk_live_`.
 
 ## Install
 
-In Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/storytray/storytray-ios` in the search field, keep **Up to Next Major Version** from `0.1.0`, and add the `StoryTray` library to your app target.
+In Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/storytray/storytray-ios` in the search field, keep **Up to Next Major Version** from `0.1.1`, and add the `StoryTray` library to your app target.
 
 If your app is itself a Swift package, add this to its `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/storytray/storytray-ios", from: "0.1.0"),
+    .package(url: "https://github.com/storytray/storytray-ios", from: "0.1.1"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [
@@ -530,7 +530,7 @@ A story can hold several pictures or videos, its *parts*. There is nothing to sw
 - The first 100 stories of the list, and a list reply of at most 2 MB.
 - Story ids of 1 to 128 characters.
 - Pictures up to 20 MB and 50 million pixels, downloaded within 30 seconds. A larger or slower one shows "This story could not load."
-- A video that sends nothing for 30 seconds, before it starts or in the middle, is treated like a broken one: "This story could not load."
+- A video that stops getting data, before it starts or in the middle, is asked for once more after about 8 seconds and goes on where it was. If that brings nothing either: "This story could not load." A slow video that keeps getting data is not skipped.
 - Moving pictures (GIF, WebP) up to 4,194,304 pixels per frame, for example 2048 x 2048. The player plays a GIF and shows a moving WebP as its first frame. The story circles show only the first frame.
 - Titles up to 200 characters and button texts up to 80. Longer ones are cut.
 - Up to 30 [parts](#stories-with-several-parts) of a story. A part with no usable id, kind or address, or with an id another part has, is left out.
@@ -581,7 +581,7 @@ While the player is open, the clock and icons are light. If your app sets `UIVie
 | A story is shown and there is a user | `POST /api/v1/stories/{id}/view` | Your app key, the user id, and `label` if you set it |
 | `engagement` is on, there is a user, and a story ends, is left early or its button is tapped | `POST /api/v1/engagement` | Your app key, the story id, the event and, when left early, the quarter. No user id |
 | Stories are listed, shown or about to be shown | Images and videos download from the addresses in the story list | A normal file request |
-| With each of the three API calls above | `x-storytray-sdk` header | The package name and version, for example `ios/0.1.0`, to find and stop broken versions. Pictures and videos download without it |
+| With each of the three API calls above | `x-storytray-sdk` header | The package name and version, for example `ios/0.1.1`, to find and stop broken versions. Pictures and videos download without it |
 | With every request above | | What iOS adds by itself: your app's name and version, the system version and the language |
 | The viewer presses the link button | The link opens | Whatever that site or app collects |
 
@@ -611,7 +611,7 @@ The package ships a privacy manifest ([PrivacyInfo.xcprivacy](Sources/Player/Pri
 | Nothing appears | Check that `StoryTray.initialize` is called, and add `onError`. Check that the key is right and that the app has a published story inside its start and end dates |
 | `Invalid or missing API key` | Copy the key again, or create a new one in the dashboard |
 | `Stories request timed out` | The server did not answer within 15 seconds. Check the connection, and `apiBase` if you set it |
-| `Too many requests` | The story list is limited to 120 requests per minute for each app key, shared by all your users. Load it less often |
+| `Too many requests` | The story list is limited to 120 requests a minute for each app key from one internet address (several phones can share one), and 3,000 a minute for each app key across all your users. Load it less often. Each `showStory` and `getStories` call is one request |
 | A link button is missing | The link must start with `http://` or `https://`, name a website, and have no `name@` before it. For a link into your app, list its type in `linkSchemes` |
 | Views do not show in the dashboard | Set a user with `setUser`, or `userId` in `initialize` |
 | A local test server does not answer | Add `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in the `Info.plist` of your test build only |

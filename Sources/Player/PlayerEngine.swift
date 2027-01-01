@@ -297,23 +297,24 @@ final class PlayerEngine {
     }
 
     /// One second try for a part that did not load: with the link a newer list here already has, or with one
-    /// asked for now. The time until it moves on runs from the failure either way.
-    private func tryAgain() {
+    /// asked for now. After a connection that went silent the same link counts too. The time until it moves on
+    /// runs from the failure either way.
+    private func tryAgain(silent: Bool) {
         guard tried.insert([story.id, part.id]).inserted else { return }
         if let newer = FreshLinks.find(part, in: story), newer.mediaURL != part.mediaURL { return use(newer) }
         guard let ask else { return }
         isAsking = true
         let asked = generation
-        ask { [weak self] list in self?.answered(list, to: asked) }
+        ask { [weak self] list in self?.answered(list, to: asked, silent: silent) }
     }
 
-    private func answered(_ list: [Story]?, to asked: Int) {
+    private func answered(_ list: [Story]?, to asked: Int, silent: Bool) {
         // The other parts take their new links, so that they do not fail first.
         if let list { refreshLinks(list) }
         guard asked == generation, !isClosed, isAsking else { return }
         isAsking = false
         if let other = list?.first(where: { $0.id == story.id }),
-           let new = FreshLinks.find(part, in: other), new.mediaURL != part.mediaURL {
+           let new = FreshLinks.find(part, in: other), silent || new.mediaURL != part.mediaURL {
             use(new)
         }
         onChange?()
@@ -343,11 +344,12 @@ final class PlayerEngine {
         onChange?()
     }
 
-    func mediaFailed(_ generation: Int) {
+    /// `silent`: nothing came from the server any more, so the link itself may well be good.
+    func mediaFailed(_ generation: Int, silent: Bool = false) {
         guard generation == self.generation, !isClosed, !isFailed else { return }
         isFailed = true
         failedFor = 0
-        tryAgain()
+        tryAgain(silent: silent)
         onChange?()
     }
 
@@ -408,7 +410,7 @@ final class PlayerEngine {
             let wasStalled = isStalled
             stillFor += delta
             dryFor += delta
-            if dryFor >= Self.stallSeconds - 0.000_001 { return mediaFailed(generation) }
+            if dryFor >= Self.stallSeconds - 0.000_001 { return mediaFailed(generation, silent: true) }
             if isStalled != wasStalled { onChange?() }
             return
         }

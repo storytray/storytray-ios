@@ -88,7 +88,7 @@ final class StoryMediaView: UIView {
         }
         playback.onProgress = { [weak engine] in engine?.videoProgress(generation, seconds: $0) }
         playback.onEnd = { [weak engine] in engine?.videoEnded(generation) }
-        playback.onFail = { [weak engine] in engine?.mediaFailed(generation) }
+        playback.onFail = { [weak engine] in engine?.mediaFailed(generation, silent: $0) }
         playback.onData = { [weak engine] in engine?.videoData(generation) }
         self.playback = playback
     }

@@ -8,7 +8,8 @@ final class VideoPlayback {
     var onFirstFrame: (() -> Void)?
     var onProgress: ((_ seconds: Double) -> Void)?
     var onEnd: (() -> Void)?
-    var onFail: (() -> Void)?
+    /// `silent`: the server said nothing for too long.
+    var onFail: ((_ silent: Bool) -> Void)?
     var onData: (() -> Void)?
 
     private let source: VideoSource
@@ -31,7 +32,7 @@ final class VideoPlayback {
         layer.videoGravity = .resizeAspectFill
         layer.player = player
         source.onSilence = { [weak self] in
-            Task { @MainActor in self?.onFail?() }
+            Task { @MainActor in self?.onFail?(true) }
         }
         source.onData = { [weak self] in
             Task { @MainActor in self?.onData?() }
@@ -42,7 +43,7 @@ final class VideoPlayback {
             let seconds = item.duration.seconds
             Task { @MainActor in
                 if status == .readyToPlay { self?.onReady?(seconds) }
-                if status == .failed { self?.onFail?() }
+                if status == .failed { self?.failed() }
             }
         })
         observations.append(layer.observe(\.isReadyForDisplay, options: [.new]) { [weak self] layer, _ in
@@ -54,7 +55,7 @@ final class VideoPlayback {
             Task { @MainActor in self?.onEnd?() }
         })
         tokens.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.onFail?() }
+            Task { @MainActor in self?.failed() }
         })
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] time in
             let seconds = time.seconds
@@ -63,6 +64,11 @@ final class VideoPlayback {
                 self.onProgress?(seconds)
             }
         }
+    }
+
+    /// AVPlayer gave up. That can be heard before `onSilence`, when the silence was the reason.
+    private func failed() {
+        onFail?(source.wentSilent)
     }
 
     /// Goes on at `seconds`. Until it is there, nothing is said of where the video is, so the bar waits.

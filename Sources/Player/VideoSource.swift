@@ -53,6 +53,11 @@ final class VideoSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     var onSilence: (() -> Void)?
     /// Bytes of the video arrived. Called on `queue`.
     var onData: (() -> Void)?
+    private let lock = NSLock()
+    private var isSilent = false
+    /// A request was given up because the server said nothing. It is set before AVPlayer hears of it, so that
+    /// whichever report of the failure comes first can tell. Read from any thread.
+    var wentSilent: Bool { lock.withLock { isSilent } }
 
     init(url: URL, silence: TimeInterval = VideoSource.silence) {
         self.url = url
@@ -161,8 +166,10 @@ final class VideoSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let task = task as? URLSessionDataTask, parts[task] != nil else { return }
         if let error {
+            let silent = (error as? URLError)?.code == .timedOut
+            if silent { lock.withLock { isSilent = true } }
             parts.removeValue(forKey: task)?.request.finishLoading(with: error)
-            if (error as? URLError)?.code == .timedOut { onSilence?() }
+            if silent { onSilence?() }
             return
         }
         if parts[task]?.head != nil { checkHead(task) } // a file shorter than the check needs

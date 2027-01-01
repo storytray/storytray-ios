@@ -10,7 +10,7 @@ You upload images and videos in the StoryTray dashboard, and your app shows the 
 - Works from SwiftUI and from UIKit, with nothing to put around your app
 - No third-party packages
 
-**Status:** early version (0.1.0). It has automated tests. VoiceOver and large text are not tested yet.
+**Status:** early version (0.1.1). It has automated tests. VoiceOver and large text are not tested yet.
 
 ## Requirements
 
@@ -22,13 +22,13 @@ The service is hosted at `api.storytray.com`. Keys start with `afk_live_`.
 
 ## Install
 
-In Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/storytray/storytray-ios` in the search field, keep **Up to Next Major Version** from `0.1.0`, and add the `StoryTray` library to your app target.
+In Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/storytray/storytray-ios` in the search field, keep **Up to Next Major Version** from `0.1.1`, and add the `StoryTray` library to your app target.
 
 If your app is itself a Swift package, add this to its `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/storytray/storytray-ios", from: "0.1.0"),
+    .package(url: "https://github.com/storytray/storytray-ios", from: "0.1.1"),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [

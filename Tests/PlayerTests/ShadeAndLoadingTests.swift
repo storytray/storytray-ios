@@ -116,12 +116,16 @@ final class ShadeTests: XCTestCase {
 /// A video that never answers is given up on, like a broken one.
 @MainActor
 final class SilentVideoTests: XCTestCase {
+    /// Also checks that the failure says it was the silence.
     private func failure(of server: FakeServer, silence: TimeInterval) async -> Bool {
         let layer = AVPlayerLayer()
         let playback = VideoPlayback(url: URL(string: server.base + "/a.mp4")!, layer: layer, muted: true,
                                      silence: silence)
         var failed = false
-        playback.onFail = { failed = true }
+        playback.onFail = {
+            XCTAssertTrue($0, "given up for the silence")
+            failed = true
+        }
         await waitUntil("the video to be given up", timeout: silence + 8) { failed }
         playback.stop()
         return failed
@@ -141,8 +145,10 @@ final class SilentVideoTests: XCTestCase {
     }
 
     func testAServerThatStopsInTheMiddle() async throws {
+        // A real video: AVPlayer refuses made up bytes at once, and that is not silence.
+        let video = try await StallTests.noise(seconds: 4)
         let server = try FakeServer { _ in
-            .init(file: Data(count: 4000), stall: true, headers: ["content-type": "video/mp4"])
+            .init(file: video, stall: true, cut: video.count / 2, headers: ["content-type": "video/mp4"])
         }
         defer { server.stop() }
         let failed = await failure(of: server, silence: 2)

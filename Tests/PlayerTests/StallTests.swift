@@ -6,17 +6,22 @@ import XCTest
 /// The server gives the first half of a video and no more. All data is invented.
 private final class Halfway: @unchecked Sendable {
     enum Later { case whole, silent, refused }
+    enum Again { case whole, silent }
     private let lock = NSLock()
     private let file: Data
     /// From then on the old link is refused.
     private var brokenFrom: Date?
     private var later = Later.whole
     private var pace: Int?
+    /// What a second try of the old link gets, once a list with that same link has been asked for.
+    private var again: Again?
 
     init(_ file: Data) { self.file = file }
 
     /// What the new link gives.
     func newLink(_ later: Later) { lock.withLock { self.later = later } }
+    /// From now on the old link gives this. Not before: the player's own requests for it end as they did.
+    func sameLink(_ again: Again) { lock.withLock { self.again = again } }
     /// No cut: the whole file, this many bytes each tenth of a second.
     func slow(_ bytes: Int) { lock.withLock { pace = bytes } }
 
@@ -25,6 +30,11 @@ private final class Halfway: @unchecked Sendable {
             var reply = FakeServer.Reply(file: file, headers: ["content-type": "video/mp4"])
             if let pace {
                 reply.pace = pace
+            } else if request.path.hasSuffix("?e=1&s=x"), let again {
+                if again == .silent {
+                    reply.cut = 0
+                    reply.stall = true
+                }
             } else if request.path.hasSuffix("?e=1&s=x") {
                 if let brokenFrom, Date() > brokenFrom { return .init(status: 403) }
                 let wanted = request.headers["range"]?.dropFirst("bytes=".count).split(separator: "-").compactMap { Int($0) } ?? []
@@ -57,9 +67,12 @@ final class StallTests: XCTestCase {
     /// What the next call for the list answers.
     private var answer: [Story]?
     private var movedAt = Date()
+    /// Set: the list keeps the old link, and this is what the link gives after the list was asked for.
+    private var again: Halfway.Again?
     private var shown = 0.0
 
     override func setUp() async throws {
+        movedAt = Date() // made long before the test runs
         if Self.clip == nil { Self.clip = try await Self.noise(seconds: 10) }
         let halfway = Halfway(Self.clip!)
         self.halfway = halfway
@@ -80,6 +93,7 @@ final class StallTests: XCTestCase {
         player.count = { _, _, _, _ in }
         player.fetchAgain = { [unowned self] in
             lists += 1
+            if let again { halfway.sameLink(again) }
             return answer
         }
         player.loadViewIfNeeded()
@@ -88,6 +102,7 @@ final class StallTests: XCTestCase {
 
     /// Time passes as on screen, until `done` or for `timeout`.
     private func run(_ player: StoryPlayerViewController, _ what: String = "", timeout: TimeInterval,
+                     playWhatArrived: Bool = false,
                      file: StaticString = #filePath, line: UInt = #line, until done: () -> Bool = { false }) async {
         var last = Date()
         let end = last.addingTimeInterval(timeout)
@@ -97,6 +112,7 @@ final class StallTests: XCTestCase {
                 return
             }
             try? await Task.sleep(nanoseconds: 50_000_000)
+            if playWhatArrived { play(player) }
             let now = Date()
             player.engine?.tick(min(now.timeIntervalSince(last), 0.25))
             last = now
@@ -107,11 +123,23 @@ final class StallTests: XCTestCase {
         }
     }
 
+    /// A phone may keep video it has received and wait for more before it starts or goes on. These tests need
+    /// all of it shown, so that the picture stands still only where the data ends.
+    private func play(_ player: StoryPlayerViewController) {
+        guard let video = player.currentSide.media?.playback?.player, player.engine!.wantsPlayback,
+              video.timeControlStatus == .waitingToPlayAtSpecifiedRate, let item = video.currentItem
+        else { return }
+        let now = item.currentTime()
+        let waiting = item.loadedTimeRanges.map(\.timeRangeValue)
+            .contains { $0.containsTime(now) && (CMTimeRangeGetEnd($0) - now).seconds > 0.5 }
+        if waiting { video.playImmediately(atRate: 1) }
+    }
+
     private var still: TimeInterval { Date().timeIntervalSince(movedAt) }
 
     private func runToTheCut(_ player: StoryPlayerViewController) async {
-        await run(player, "the video to play", timeout: 20) { player.engine!.progress > 0.05 }
-        await run(player, "the video to stand still", timeout: 20) { player.engine!.isStalled }
+        await run(player, "the video to play", timeout: 20, playWhatArrived: true) { player.engine!.progress > 0.05 }
+        await run(player, "the video to stand still", timeout: 20, playWhatArrived: true) { player.engine!.isStalled }
     }
 
     private func spins(_ player: StoryPlayerViewController) -> Bool { player.currentSide.spinner.isAnimating }
@@ -181,6 +209,93 @@ final class StallTests: XCTestCase {
         player.close()
     }
 
+    func testTheSameLinkAskedOnceMoreGoesOnAtTheSamePlace() async throws {
+        answer = stories(link: 1)
+        again = .whole
+        let player = player()
+        await runToTheCut(player)
+        let engine = player.engine!
+        let stopped = engine.progress
+        await run(player, "the call for the list", timeout: 12) { lists == 1 }
+        XCTAssertGreaterThan(still, 7.5)
+        var lowest = stopped
+        await run(player, "the video to go on", timeout: 15) {
+            lowest = min(lowest, engine.progress)
+            return engine.progress > stopped + 0.1
+        }
+        XCTAssertGreaterThan(lowest, stopped - 0.05, "from the same place, not from the start")
+        XCTAssertEqual(engine.story.id, "a")
+        XCTAssertEqual(engine.part.mediaURL.query, "e=1&s=x")
+        XCTAssertFalse(engine.isFailed)
+        XCTAssertTrue(player.currentSide.statusLabel.isHidden)
+        XCTAssertEqual(lists, 1)
+        XCTAssertEqual(viewed, ["a"], "counted once")
+        player.close()
+    }
+
+    func testTheSameLinkSilentAgainShowsTheFailureAndMovesOn() async throws {
+        answer = stories(link: 1)
+        again = .silent
+        let player = player()
+        await runToTheCut(player)
+        let engine = player.engine!
+        await run(player, "the call for the list", timeout: 12) { lists == 1 }
+        let asked = Date()
+        await run(player, "the failure", timeout: 12) { engine.isFailed && !engine.isAsking }
+        XCTAssertEqual(Date().timeIntervalSince(asked), PlayerEngine.stallSeconds, accuracy: 1)
+        XCTAssertFalse(player.currentSide.statusLabel.isHidden)
+        await run(player, "the next story", timeout: 5) { engine.story.id == "b" }
+        XCTAssertEqual(lists, 1, "one call for the list")
+        XCTAssertEqual(viewed.filter { $0 == "a" }.count, 1)
+        player.close()
+    }
+
+    /// The second try itself, without a video.
+    func testTheSameLinkIsAskedOnceMoreOnlyAfterSilence() {
+        let list = [story("a", kind: .video), story("b")]
+        func engine(_ answer: [Story]?) -> PlayerEngine {
+            let engine = PlayerEngine(stories: list, initialIndex: 0, configuration: .init(apiKey: "k"),
+                                      record: { _, _ in }, count: { _, _, _, _ in })!
+            engine.ask = { [unowned self] done in
+                lists += 1
+                done(answer)
+            }
+            engine.start()
+            engine.mediaLoaded(engine.generation, videoSeconds: 30)
+            engine.videoProgress(engine.generation, seconds: 3)
+            return engine
+        }
+
+        let silent = engine(list)
+        let first = silent.generation
+        for _ in 0..<80 { silent.tick(0.1) }
+        XCTAssertFalse(silent.isFailed)
+        XCTAssertNotEqual(silent.generation, first, "the video is made again")
+        XCTAssertEqual(silent.resumeSeconds, 3, accuracy: 0.01)
+        XCTAssertEqual(silent.part.mediaURL, list[0].mediaURL)
+        for _ in 0..<80 { silent.tick(0.1) }
+        XCTAssertTrue(silent.isFailed)
+        XCTAssertEqual(lists, 1)
+
+        // The video player itself gave up for the silence.
+        let givenUp = engine(list)
+        givenUp.mediaFailed(givenUp.generation, silent: true)
+        XCTAssertFalse(givenUp.isFailed)
+
+        // A refused or broken file does not get better by asking for it again.
+        let broken = engine(list)
+        broken.mediaFailed(broken.generation)
+        XCTAssertTrue(broken.isFailed)
+
+        // No list, or one without the story: as before.
+        for answer in [nil, [story("b")]] {
+            let without = engine(answer)
+            for _ in 0..<80 { without.tick(0.1) }
+            XCTAssertTrue(without.isFailed)
+        }
+        XCTAssertEqual(lists, 5)
+    }
+
     func testASlowVideoIsNeverSkipped() async throws {
         halfway.slow(Self.clip!.count / 250) // the whole file takes 25 seconds, the video is 10 long
         let player = player()
@@ -223,10 +338,11 @@ final class StallTests: XCTestCase {
         }
         XCTAssertEqual(lists, 0)
         let back = Date()
-        await run(player, "the loading sign", timeout: 3) { spins(player) }
-        XCTAssertEqual(Date().timeIntervalSince(back), PlayerEngine.stallSpinSeconds, accuracy: 0.5)
-        await run(player, "the call for the list", timeout: 12) { lists == 1 }
-        XCTAssertEqual(Date().timeIntervalSince(back), PlayerEngine.stallSeconds, accuracy: 0.8)
+        var since: TimeInterval { Date().timeIntervalSince(max(back, movedAt)) }
+        await run(player, "the loading sign", timeout: 10) { spins(player) }
+        XCTAssertEqual(since, PlayerEngine.stallSpinSeconds, accuracy: 0.5)
+        await run(player, "the call for the list", timeout: 25) { lists == 1 }
+        XCTAssertEqual(since, PlayerEngine.stallSeconds, accuracy: 0.8)
         XCTAssertEqual(viewed, ["a"])
         player.close()
     }
@@ -268,7 +384,7 @@ final class StallTests: XCTestCase {
     }
 
     /// Plain noise, so that the file is large enough to be cut in the middle. Its index is at the start.
-    private static func noise(seconds: Int) async throws -> Data {
+    static func noise(seconds: Int) async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)

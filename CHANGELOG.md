@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- A video whose connection goes silent is asked for once more, also when the new list has the same link, and goes on at the same place. Only when that brings nothing either, the player says that the story could not load
+
 ## 0.1.0
 
 First public version.

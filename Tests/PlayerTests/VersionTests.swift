@@ -32,7 +32,7 @@ final class VersionTests: TrayCase {
         XCTAssertEqual(server.requests.map { $0.path.components(separatedBy: "?")[0] },
                        ["/api/v1/stories", "/api/v1/stories/a/view", "/api/v1/engagement"])
         for request in server.requests {
-            XCTAssertEqual(request.headers["x-storytray-sdk"], "ios/0.1.0", request.path)
+            XCTAssertEqual(request.headers["x-storytray-sdk"], "ios/0.1.1", request.path)
             XCTAssertEqual(request.headers.keys.filter { $0.hasPrefix("x-") }.sorted(),
                            ["x-api-key", "x-storytray-sdk"], request.path)
         }
@@ -43,7 +43,7 @@ final class VersionTests: TrayCase {
         _ = try? await ImageLoader.shared.load(URL(string: "\(server.base)/\(u1).jpg")!)
         var failed = false
         let video = VideoPlayback(url: URL(string: "\(server.base)/\(u1).mp4")!, layer: AVPlayerLayer(), muted: true)
-        video.onFail = { failed = true }
+        video.onFail = { _ in failed = true }
         await waitUntil("the video's answer", timeout: 15) { failed }
         video.stop()
         XCTAssertEqual(Set(server.requests.map(\.path)), ["/\(u1).jpg", "/\(u1).mp4"])
